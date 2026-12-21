@@ -1,5 +1,10 @@
 # NsDepCop Change Log
 
+## v3.4.0
+(12/2026)
+
+- [x] Fix: A regex rule timeout was treated as a non-match; now NSDEPCOP08 is reported instead. (#96)
+
 ## v3.3.0
 (11/2026)
 
