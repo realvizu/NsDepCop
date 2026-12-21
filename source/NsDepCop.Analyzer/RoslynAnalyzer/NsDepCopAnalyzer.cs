@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Immutable;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Threading;
@@ -33,7 +34,8 @@ namespace Codartis.NsDepCop.RoslynAnalyzer
                 DiagnosticDefinitions.ConfigDisabled,
                 DiagnosticDefinitions.ConfigException,
                 DiagnosticDefinitions.ToolDisabled,
-                DiagnosticDefinitions.IllegalAssemblyDependency
+                DiagnosticDefinitions.IllegalAssemblyDependency,
+                DiagnosticDefinitions.RegexTimeout
             );
 
         private static readonly ImmutableArray<SyntaxKind> SyntaxKindsToRegister =
@@ -124,8 +126,18 @@ namespace Codartis.NsDepCop.RoslynAnalyzer
 
             var analyzerMessages = dependencyAnalyzer.AnalyzeSyntaxNode(syntaxNodeAnalysisContext.Node, syntaxNodeAnalysisContext.SemanticModel);
 
-            foreach (var analyzerMessage in analyzerMessages.OfType<IllegalDependencyMessage>())
+            foreach (var message in analyzerMessages)
             {
+                if (message is RegexTimeoutMessage regexTimeoutMessage)
+                {
+                    // Not a dependency issue so it does not count against the max issue count.
+                    ReportForSyntaxNode(syntaxNodeAnalysisContext, DiagnosticDefinitions.RegexTimeout, GetMessageArgs(regexTimeoutMessage));
+                    continue;
+                }
+
+                if (message is not IllegalDependencyMessage analyzerMessage)
+                    continue;
+
                 var currentIssueCount = Interlocked.Increment(ref issueCount);
 
                 if (currentIssueCount > maxIssueCount)
@@ -192,8 +204,17 @@ namespace Codartis.NsDepCop.RoslynAnalyzer
                 = compilationAnalysisContext.Compilation.ReferencedAssemblyNames.ToImmutableArray();
             var analyzerMessages = assemblyDependencyAnalyzer.AnalyzeProject(sourceAssembly, referencedAssemblies);
 
-            foreach (var illegalAssemblyDependencyMessage in analyzerMessages.OfType<IllegalAssemblyDependencyMessage>())
+            foreach (var message in analyzerMessages)
             {
+                if (message is RegexTimeoutMessage regexTimeoutMessage)
+                {
+                    ReportForCompilationAnalysisContext(compilationAnalysisContext, DiagnosticDefinitions.RegexTimeout, GetMessageArgs(regexTimeoutMessage));
+                    continue;
+                }
+
+                if (message is not IllegalAssemblyDependencyMessage illegalAssemblyDependencyMessage)
+                    continue;
+
                 ReportForCompilationAnalysisContext(
                     compilationAnalysisContext,
                     DiagnosticDefinitions.IllegalAssemblyDependency,
@@ -201,6 +222,11 @@ namespace Codartis.NsDepCop.RoslynAnalyzer
                     illegalAssemblyDependencyMessage.IllegalAssemblyDependency.ToAssembly.Name
                 );
             }
+        }
+
+        private static object[] GetMessageArgs(RegexTimeoutMessage message)
+        {
+            return [message.Pattern, message.Timeout.TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture), message.Input];
         }
 
         private static void ReportForSyntaxTree(

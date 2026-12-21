@@ -55,3 +55,11 @@ Title|Illegal assembly reference.
 Default Severity|Warning
 Explanation|The designated assembly cannot reference the other assembly because their dependency is prohibited according to the current rules.
 To Do|Change the dependency rules in the 'config.nsdepcop' file or change your design to avoid this assembly dependency.
+
+### NSDEPCOP08
+
+Title|Regex rule timed out, dependency was not checked.
+:-|:-
+Default Severity|Warning
+Explanation|A regex pattern in the 'config.nsdepcop' file could not be evaluated within the time limit, so it is not known whether the designated dependency is allowed. The dependency was neither accepted nor reported as illegal. The message shows the pattern, the namespace or assembly name it was matched against and the time limit. See [Regex timeout](Help.md#regex-timeout) for details.
+To Do|If it happens only occasionally then the build machine was probably overloaded, run the build again. If it happens every time then the pattern is too slow for that input: simplify it (avoid nested quantifiers like `(a+)+`) or replace it with a wildcard or placeholder rule.

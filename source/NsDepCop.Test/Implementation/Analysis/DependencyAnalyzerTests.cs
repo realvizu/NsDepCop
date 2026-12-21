@@ -83,6 +83,32 @@ namespace Codartis.NsDepCop.Test.Implementation.Analysis
             AnalyzeSyntaxNode().OfType<IllegalDependencyMessage>().Should().HaveCount(2);
         }
 
+        [Fact]
+        public void RegexTimeout_ReturnsRegexTimeoutMessage_AndTheDependencyIsCheckedAgainNextTime()
+        {
+            SetUpEnabledConfig();
+
+            var allowRule = new DependencyRule(DomainSpecificationParser.Parse("*"), new TimeoutDomainSpecification(timeoutCount: 1));
+            _configMock.Setup(i => i.AllowRules).Returns(new Dictionary<DependencyRule, TypeNameSet> { { allowRule, null } });
+
+            _typeDependencyEnumeratorMock
+                .Setup(i => i.GetTypeDependencies(It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<string>>(), It.IsAny<IEnumerable<Glob>>()))
+                .Returns(Enumerable.Repeat(new TypeDependency("N1", "T1", "N2", "T2", DummySourceSegment), 1));
+
+            var dependencyAnalyzer = CreateDependencyAnalyzer();
+
+            // The timeout is reported as such, not as an illegal dependency.
+            var messages = dependencyAnalyzer.AnalyzeProject(new List<string>(), new List<string>()).ToList();
+            messages.Should().HaveCount(1);
+            var regexTimeoutMessage = messages.OfType<RegexTimeoutMessage>().Single();
+            regexTimeoutMessage.Pattern.Should().Be(TimeoutDomainSpecification.Pattern);
+            regexTimeoutMessage.Input.Should().Be("N2");
+            regexTimeoutMessage.Timeout.Should().Be(TimeoutDomainSpecification.Timeout);
+
+            // The same analyzer gives the real verdict when the rule can be evaluated.
+            dependencyAnalyzer.AnalyzeProject(new List<string>(), new List<string>()).Should().BeEmpty();
+        }
+
         [Fact(Skip = "MaxIssueCount temporarily not working for AnalyzeProject.")]
         public void RefreshConfig_Works()
         {

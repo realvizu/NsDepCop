@@ -53,6 +53,12 @@ namespace Codartis.NsDepCop.Test.Implementation.Analysis
             return this;
         }
 
+        public DependencyRulesBuilder AddDisallowed(DomainSpecification from, DomainSpecification to)
+        {
+            _disallowedDependencies.Add(new DependencyRule(from, to));
+            return this;
+        }
+
         public DependencyRulesBuilder AddDisallowed(string from, string to)
         {
             _disallowedDependencies.Add(new DependencyRule(from, to));

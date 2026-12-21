@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using Codartis.NsDepCop.Analysis.Messages;
 using Codartis.NsDepCop.Config;
 using Codartis.NsDepCop.Util;
@@ -69,8 +68,7 @@ namespace Codartis.NsDepCop.Analysis.Implementation
             lock (_configRefreshLock)
             {
                 var assemblyDependencyEnumerable = GetAssemblyDependencies(sourceAssembly, referencedAssemblies);
-                var illegalAssemblyDependencyEnumerable = GetIllegalAssemblyDependencies(assemblyDependencyEnumerable);
-                return AnalyzeCore(illegalAssemblyDependencyEnumerable);
+                return AnalyzeCore(ValidateAssemblyDependencies(assemblyDependencyEnumerable));
             }
         }
 
@@ -109,7 +107,7 @@ namespace Codartis.NsDepCop.Analysis.Implementation
                 : null;
         }
 
-        private IEnumerable<AnalyzerMessageBase> AnalyzeCore(IEnumerable<AssemblyDependency> illegalTypeDependencyEnumerable)
+        private IEnumerable<AnalyzerMessageBase> AnalyzeCore(IEnumerable<AnalyzerMessageBase> assemblyDependencyMessages)
         {
             return _configProvider.ConfigState switch
             {
@@ -117,26 +115,42 @@ namespace Codartis.NsDepCop.Analysis.Implementation
                 AnalyzerConfigState.Disabled => new ConfigDisabledMessage().ToEnumerable<AnalyzerMessageBase>(),
                 AnalyzerConfigState.ConfigError => new ConfigErrorMessage(_configProvider.ConfigException).ToEnumerable<AnalyzerMessageBase>(),
                 AnalyzerConfigState.Enabled => _configProvider.Config.CheckAssemblyDependencies
-                    ? PerformAnalysis(illegalTypeDependencyEnumerable)
+                    ? assemblyDependencyMessages
                     : new ConfigDisabledMessage().ToEnumerable<AnalyzerMessageBase>(),
                 _ => throw new Exception($"Unexpected ConfigState: {_configProvider.ConfigState}")
             };
         }
 
-        private static IEnumerable<AnalyzerMessageBase> PerformAnalysis(IEnumerable<AssemblyDependency> illegalTypeDependencyEnumerator)
+        /// <summary>
+        /// Returns a message for every dependency that is illegal or could not be checked.
+        /// </summary>
+        private IEnumerable<AnalyzerMessageBase> ValidateAssemblyDependencies(IEnumerable<AssemblyDependency> assemblyDependencies)
         {
-            return illegalTypeDependencyEnumerator.Select(element => new IllegalAssemblyDependencyMessage(element));
+            foreach (AssemblyDependency assemblyDependency in assemblyDependencies)
+            {
+                var message = ValidateAssemblyDependency(assemblyDependency);
+                if (message != null)
+                    yield return message;
+            }
         }
 
-        private IEnumerable<AssemblyDependency> GetIllegalAssemblyDependencies(IEnumerable<AssemblyDependency> assemblyDependencyEnumerator)
+        /// <summary>
+        /// Returns null if the dependency is allowed.
+        /// </summary>
+        private AnalyzerMessageBase ValidateAssemblyDependency(AssemblyDependency assemblyDependency)
         {
-            foreach (AssemblyDependency assemblyDependency in assemblyDependencyEnumerator)
+            try
             {
                 DependencyStatus dependencyStatus = _assemblyDependencyValidator.IsDependencyAllowed(assemblyDependency);
-                if (!dependencyStatus.IsAllowed)
-                {
-                    yield return assemblyDependency;
-                }
+
+                return dependencyStatus.IsAllowed
+                    ? null
+                    : new IllegalAssemblyDependencyMessage(assemblyDependency);
+            }
+            catch (RegexDomainTimeoutException e)
+            {
+                // Not known whether the dependency is allowed, so it is reported as not checked instead of guessing a verdict.
+                return new RegexTimeoutMessage(e.Pattern, e.Input, e.Timeout);
             }
         }
     }

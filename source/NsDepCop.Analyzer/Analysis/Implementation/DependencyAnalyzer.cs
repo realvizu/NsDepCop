@@ -81,7 +81,7 @@ namespace Codartis.NsDepCop.Analysis.Implementation
             lock (_configRefreshLock)
             {
                 return AnalyzeCore(
-                    () => GetIllegalTypeDependencies(
+                    () => ValidateTypeDependencies(
                         () => _typeDependencyEnumerator.GetTypeDependencies(sourceFilePaths, referencedAssemblyPaths, _sourcePathExclusionGlobs))
                 );
             }
@@ -95,7 +95,7 @@ namespace Codartis.NsDepCop.Analysis.Implementation
             lock (_configRefreshLock)
             {
                 return AnalyzeCore(
-                    () => GetIllegalTypeDependencies(
+                    () => ValidateTypeDependencies(
                         () => _typeDependencyEnumerator.GetTypeDependencies(syntaxNode, semanticModel, _sourcePathExclusionGlobs))
                 );
             }
@@ -129,21 +129,16 @@ namespace Codartis.NsDepCop.Analysis.Implementation
                 : null;
         }
 
-        private IEnumerable<AnalyzerMessageBase> AnalyzeCore(Func<IEnumerable<IllegalTypeDependency>> illegalTypeDependencyEnumerator)
+        private IEnumerable<AnalyzerMessageBase> AnalyzeCore(Func<IEnumerable<AnalyzerMessageBase>> dependencyValidator)
         {
             return _configProvider.ConfigState switch
             {
                 AnalyzerConfigState.NoConfig => new NoConfigFileMessage().ToEnumerable<AnalyzerMessageBase>(),
                 AnalyzerConfigState.Disabled => new ConfigDisabledMessage().ToEnumerable<AnalyzerMessageBase>(),
                 AnalyzerConfigState.ConfigError => new ConfigErrorMessage(_configProvider.ConfigException).ToEnumerable<AnalyzerMessageBase>(),
-                AnalyzerConfigState.Enabled => PerformAnalysis(illegalTypeDependencyEnumerator),
+                AnalyzerConfigState.Enabled => dependencyValidator(),
                 _ => throw new Exception($"Unexpected ConfigState: {_configProvider.ConfigState}")
             };
-        }
-
-        private static IEnumerable<AnalyzerMessageBase> PerformAnalysis(Func<IEnumerable<IllegalTypeDependency>> illegalTypeDependencyEnumerator)
-        {
-            return illegalTypeDependencyEnumerator().Select(i => new IllegalDependencyMessage(i.TypeDependency, i.AllowedMembers));
 
             // TODO: AutoLowerMaxIssueCount logic should be moved to NsDepCopAnalyzer to act at the end of a compilation.
             // This method is called multiple times during a compilation so we don't know the final issue count here
@@ -152,21 +147,47 @@ namespace Codartis.NsDepCop.Analysis.Implementation
             //    ConfigProvider.UpdateMaxIssueCount(finalIssueCount);
         }
 
-        private IEnumerable<IllegalTypeDependency> GetIllegalTypeDependencies(Func<IEnumerable<TypeDependency>> typeDependencyEnumerator)
+        /// <summary>
+        /// Returns a message for every dependency that is illegal or could not be checked.
+        /// </summary>
+        private IEnumerable<AnalyzerMessageBase> ValidateTypeDependencies(Func<IEnumerable<TypeDependency>> typeDependencyEnumerator)
         {
-            var allDependencies = typeDependencyEnumerator()
-                .Select(dep => (Dependency: dep, Status: _typeDependencyValidator.IsAllowedDependency(dep)));
-            
-            var excessIllegalDependencies = allDependencies
-                .Where(i => !i.Status.IsAllowed)
-                .Take(_config.MaxIssueCount + 1);
-            
-            foreach (var illegalDependency in excessIllegalDependencies)
+            var illegalDependencyCount = 0;
+
+            foreach (var typeDependency in typeDependencyEnumerator())
             {
-                yield return new IllegalTypeDependency(illegalDependency.Dependency, illegalDependency.Status.AllowedTypeNames);
+                var message = ValidateTypeDependency(typeDependency);
+                if (message == null)
+                    continue;
+
+                yield return message;
+
+                // One more than the maximum is returned so the caller can tell that the maximum was exceeded.
+                if (message is IllegalDependencyMessage && ++illegalDependencyCount > _config.MaxIssueCount)
+                    break;
             }
 
             _traceMessageHandler?.Invoke(GetCacheStatisticsMessage(_typeDependencyValidator));
+        }
+
+        /// <summary>
+        /// Returns null if the dependency is allowed.
+        /// </summary>
+        private AnalyzerMessageBase ValidateTypeDependency(TypeDependency typeDependency)
+        {
+            try
+            {
+                var status = _typeDependencyValidator.IsAllowedDependency(typeDependency);
+
+                return status.IsAllowed
+                    ? null
+                    : new IllegalDependencyMessage(typeDependency, status.AllowedTypeNames);
+            }
+            catch (RegexDomainTimeoutException e)
+            {
+                // Not known whether the dependency is allowed, so it is reported as not checked instead of guessing a verdict.
+                return new RegexTimeoutMessage(e.Pattern, e.Input, e.Timeout);
+            }
         }
 
         private static string GetCacheStatisticsMessage(ICacheStatisticsProvider i) =>

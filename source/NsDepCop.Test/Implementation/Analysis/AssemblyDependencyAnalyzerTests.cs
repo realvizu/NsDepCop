@@ -123,6 +123,26 @@ namespace Codartis.NsDepCop.Test.Implementation.Analysis
             actual.Should().HaveCount(1);
         }
 
+        [Fact]
+        public void AnalyzeProject_RegexTimeout_ReturnsRegexTimeoutMessagesInsteadOfIllegalAssemblyDependencyMessages()
+        {
+            // Arrange
+            SetUpEnabledConfig();
+            _configMock.Setup(i => i.AllowedAssemblyRules).Returns([
+                new DependencyRule(
+                    from: DomainSpecificationParser.Parse("*"),
+                    to: new TimeoutDomainSpecification()
+                )
+            ]);
+
+            // Act
+            var actual = AnalyzeProject().ToList();
+
+            // Assert
+            actual.Should().HaveCount(2);
+            actual.OfType<RegexTimeoutMessage>().Select(i => i.Input).Should().Equal(ReferencedAssemblyOne.Name, ReferencedAssemblyTwo.Name);
+        }
+
         private void SetUpEnabledConfig(bool checkAssemblyDependencies = true)
         {
             _configMock.Setup(i => i.AllowedAssemblyRules).Returns(new HashSet<DependencyRule>());

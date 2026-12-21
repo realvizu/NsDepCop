@@ -74,6 +74,16 @@ namespace Codartis.NsDepCop.RoslynAnalyzer
             " Change the dependency rules in the 'config.nsdepcop' file or change your design to avoid this assembly dependency."
         );
 
+        public static readonly DiagnosticDescriptor RegexTimeout = CreateDiagnosticDescriptor(
+            "NSDEPCOP08",
+            "Regex rule timed out, dependency was not checked",
+            "Regex pattern '{0}' timed out after {1} ms when matching '{2}', the dependency was not checked",
+            DiagnosticSeverity.Warning,
+            "A regex pattern in the 'config.nsdepcop' file could not be evaluated within the time limit, so it is not known whether the dependency is allowed." +
+            " The dependency was neither accepted nor reported as illegal." +
+            " Simplify the pattern (avoid nested quantifiers) or replace it with a wildcard or placeholder rule."
+        );
+
         private static DiagnosticDescriptor CreateDiagnosticDescriptor(
             string id,
             string title,

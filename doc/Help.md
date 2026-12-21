@@ -45,7 +45,7 @@ Notation | Meaning
 ?.MyNamespace | Any namespace named MyNamespace which has exactly one parent namespace.
 MyNamespace.*.MyOtherNamespace| Any namespace called MyOtherNamespace which has an ancestor named MyNamespace
 MyNamespace.?.MyOtherNamespace| Any namespace called MyOtherNamespace which has a grandparent named MyNamespace
-/RegexPattern/| Any namespace that matches the specified regular expression (Regex) pattern. <br> The pattern must be enclosed in forward slashes ('/'). <br> Regex special characters must be escaped, e.g. '.' should be "\\.". See the [Regex reference](https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-language-quick-reference) for details.
+/RegexPattern/| Any namespace that matches the specified regular expression (Regex) pattern. <br> The pattern must be enclosed in forward slashes ('/'). <br> Regex special characters must be escaped, e.g. '.' should be "\\.". See the [Regex reference](https://learn.microsoft.com/en-us/dotnet/standard/base-types/regular-expression-language-quick-reference) for details. <br> Evaluating a pattern has a time limit, see [Regex timeout](#regex-timeout).
 
 ### Example One
 ```xml
@@ -194,6 +194,15 @@ App.[M].* | App.A.B.C | yes | M = A
 * Placeholders can also be used in assembly dependency rules.
 
 > Notice that a namespace specification containing '[' is interpreted as a placeholder specification, unless it is enclosed in forward slashes ('/'), in which case it is a Regex.
+
+### Regex timeout
+* Evaluating a Regex pattern on a namespace (or assembly name) has a time limit, because some patterns need an extremely long time for certain inputs (eg. nested quantifiers like `(a+)+`).
+* If a pattern cannot be evaluated in 100 ms then it is evaluated once more with a limit of 1 second. This way a stalled build machine does not cause a timeout for a pattern that is otherwise quick.
+* If the second attempt times out too then the tool cannot tell whether the rule matches, so the dependency is **not checked**: it is neither accepted nor reported as illegal. A [NSDEPCOP08](Diagnostics.md#nsdepcop08) warning is reported instead, with the pattern, the input and the time limit.
+  * This applies to both `Allowed` and `Disallowed` rules, a timeout never counts as a match or as a non-match.
+  * The result of a timeout is not remembered, the same dependency is evaluated again at its next occurrence.
+  * To keep the build time bounded, after a pattern timed out twice for the same input, NSDEPCOP08 is reported for that input without evaluating the pattern again. This lasts until the config is reloaded or the build/IDE process is restarted.
+* If you want the build to fail when a dependency could not be checked, raise the severity of NSDEPCOP08 to error (eg. in an .editorconfig file: `dotnet_diagnostic.NSDEPCOP08.severity = error`).
 
 ### Namespace surface
 * The *surface* of a namespace consists of the types that are visible to some other namespace.

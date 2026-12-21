@@ -269,6 +269,32 @@ namespace Codartis.NsDepCop.Test.Implementation.Analysis
             dependencyValidator.IsAllowedDependency("N1", "C", "N1.N2", "C1").Should().BeFalse();
         }
 
+        [Fact]
+        public void DisallowRule_RegexTimeout_DoesNotAllowTheDependency()
+        {
+            var ruleConfig = new DependencyRulesBuilder()
+                .AddAllowed("*", "*")
+                .AddDisallowed(DomainSpecificationParser.Parse("*"), new TimeoutDomainSpecification());
+
+            var dependencyValidator = CreateTypeDependencyValidator(ruleConfig);
+
+            // Treating the timeout as a non-match would silently skip the disallow rule and allow the dependency.
+            var validate = () => dependencyValidator.IsAllowedDependency("N1", "C1", "N2", "C2");
+            validate.Should().Throw<RegexDomainTimeoutException>();
+        }
+
+        [Fact]
+        public void AllowRule_RegexTimeout_DoesNotDisallowTheDependency()
+        {
+            var ruleConfig = new DependencyRulesBuilder()
+                .AddAllowed(DomainSpecificationParser.Parse("*"), new TimeoutDomainSpecification());
+
+            var dependencyValidator = CreateTypeDependencyValidator(ruleConfig);
+
+            var validate = () => dependencyValidator.IsAllowedDependency("N1", "C1", "N2", "C2");
+            validate.Should().Throw<RegexDomainTimeoutException>();
+        }
+
         private static TypeDependencyValidator CreateTypeDependencyValidator(IDependencyRules ruleConfig) => new TypeDependencyValidator(ruleConfig);
     }
 }
